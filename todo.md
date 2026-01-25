@@ -1,0 +1,48 @@
+# Project TODO
+
+## Core Features
+- [x] Home screen with create new video button
+- [x] New project screen with title input
+- [x] Media selection screen with gallery picker
+- [x] AI processing screen with progress indicator
+- [x] Preview & edit screen with media timeline
+- [x] Music selection screen
+- [x] Video generation screen with progress
+- [x] Final preview screen with share/save options
+
+## AI Features
+- [ ] Blur detection for filtering low-quality images
+- [ ] Smile detection for prioritizing happy moments
+- [ ] Similarity grouping (max 3 similar images in sequence)
+- [ ] Activity/interest detection
+
+## Video Processing
+- [ ] 10x video acceleration
+- [ ] 9:16 vertical format conversion
+- [ ] Smooth transitions between clips
+- [ ] 2-second image display duration
+- [ ] 60-second maximum video length
+- [ ] Dynamic duration adjustment when over limit
+
+## Branding
+- [ ] Logo upload and storage (one-time setup)
+- [ ] 5-second intro with logo and title
+- [ ] Semi-transparent watermark throughout video
+- [ ] 5-second outro with logo on white background
+
+## Music
+- [ ] Built-in music library
+- [ ] Custom music upload option
+- [ ] Music preview before selection
+- [ ] Auto-trim music to video length
+
+## Post-Generation Editing
+- [ ] Add/remove media items after AI filtering
+- [ ] Reorder media items
+- [ ] Regenerate video with updated selection
+
+## App Setup
+- [x] Generate custom app logo
+- [x] Update app branding in config
+- [x] Tab navigation setup
+- [x] Theme colors configuration
