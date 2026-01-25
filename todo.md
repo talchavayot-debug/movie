@@ -46,3 +46,7 @@
 - [x] Update app branding in config
 - [x] Tab navigation setup
 - [x] Theme colors configuration
+
+## Bugs
+- [x] Fix media selection/upload not working
+- [x] Integrate user's custom logo (Charirat) for intro, outro, and watermark

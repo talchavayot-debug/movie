@@ -136,11 +136,12 @@ export default function FinalPreviewScreen() {
             </View>
           </TouchableOpacity>
 
-          {/* Watermark Preview */}
-          <View className="absolute bottom-4 right-4 opacity-50">
+          {/* Watermark Preview - Business Logo */}
+          <View className="absolute bottom-4 right-4 opacity-70">
             <Image
-              source={require("@/assets/images/icon.png")}
-              style={{ width: 40, height: 40, borderRadius: 8 }}
+              source={require("@/assets/images/business-logo-transparent.png")}
+              style={{ width: 60, height: 60 }}
+              contentFit="contain"
             />
           </View>
 
