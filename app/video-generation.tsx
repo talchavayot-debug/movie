@@ -1,12 +1,17 @@
-import { useState, useEffect } from "react";
-import { Text, View, Animated, Easing, Platform } from "react-native";
+import { useState, useEffect, useRef } from "react";
+import { Text, View, Animated, Easing, Platform, Alert } from "react-native";
 import { useRouter } from "expo-router";
 import * as Haptics from "expo-haptics";
+import * as FileSystem from "expo-file-system/legacy";
 
 import { ScreenContainer } from "@/components/screen-container";
 import { IconSymbol } from "@/components/ui/icon-symbol";
 import { useColors } from "@/hooks/use-colors";
 import { useAppState } from "@/lib/store";
+import { trpc } from "@/lib/trpc";
+
+// Business logo URL (transparent version)
+const BUSINESS_LOGO_URL = "https://files.manuscdn.com/user_upload_by_module/session_file/310519663308034748/EaenPHfkFbFkJSIr.png";
 
 export default function VideoGenerationScreen() {
   const router = useRouter();
@@ -15,7 +20,13 @@ export default function VideoGenerationScreen() {
   
   const [progress, setProgress] = useState(0);
   const [currentStep, setCurrentStep] = useState("מכין קבצים...");
+  const [error, setError] = useState<string | null>(null);
   const [pulseAnim] = useState(new Animated.Value(1));
+  const isGenerating = useRef(false);
+
+  // tRPC mutation for video generation
+  const generateMutation = trpc.video.generate.useMutation();
+  const uploadMutation = trpc.video.uploadMedia.useMutation();
 
   // Pulse animation
   useEffect(() => {
@@ -37,8 +48,59 @@ export default function VideoGenerationScreen() {
     ).start();
   }, []);
 
-  // Simulate video generation
+  // Convert local file to base64
+  const fileToBase64 = async (uri: string): Promise<string> => {
+    try {
+      if (Platform.OS === "web") {
+        // On web, fetch the blob and convert
+        const response = await fetch(uri);
+        const blob = await response.blob();
+        return new Promise((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onloadend = () => {
+            const base64 = (reader.result as string).split(",")[1];
+            resolve(base64);
+          };
+          reader.onerror = reject;
+          reader.readAsDataURL(blob);
+        });
+      } else {
+        // On native, use FileSystem
+        const base64 = await FileSystem.readAsStringAsync(uri, {
+          encoding: FileSystem.EncodingType.Base64,
+        });
+        return base64;
+      }
+    } catch (err) {
+      console.error("Error converting file to base64:", err);
+      throw err;
+    }
+  };
+
+  // Upload a single media file
+  const uploadMediaFile = async (
+    uri: string,
+    type: "image" | "video"
+  ): Promise<string> => {
+    const base64 = await fileToBase64(uri);
+    const ext = type === "video" ? "mp4" : "jpg";
+    const mimeType = type === "video" ? "video/mp4" : "image/jpeg";
+    const fileName = `media_${Date.now()}.${ext}`;
+
+    const result = await uploadMutation.mutateAsync({
+      fileName,
+      fileData: base64,
+      mimeType,
+    });
+
+    return result.url;
+  };
+
+  // Main video generation
   useEffect(() => {
+    if (isGenerating.current) return;
+    isGenerating.current = true;
+
     const selectedItems = state.currentProject?.mediaItems.filter((m) => m.selected) || [];
     
     if (selectedItems.length === 0) {
@@ -46,50 +108,126 @@ export default function VideoGenerationScreen() {
       return;
     }
 
-    const steps = [
-      { text: "מכין קבצים...", progress: 5 },
-      { text: "יוצר פתיח עם לוגו...", progress: 15 },
-      { text: "מעבד תמונות לפורמט אנכי...", progress: 25 },
-      { text: "מאיץ סרטונים פי 10...", progress: 40 },
-      { text: "מוסיף מעברים...", progress: 55 },
-      { text: "מוסיף סימן מים...", progress: 70 },
-      { text: "משלב מוזיקה...", progress: 85 },
-      { text: "יוצר סגיר...", progress: 92 },
-      { text: "מסיים עיבוד...", progress: 98 },
-    ];
-
     const generateVideo = async () => {
-      for (const step of steps) {
-        setCurrentStep(step.text);
-        setProgress(step.progress);
-        // Vary the delay for more realistic feel
-        await new Promise((resolve) => 
-          setTimeout(resolve, 500 + Math.random() * 500)
+      try {
+        // Step 1: Upload media files
+        setCurrentStep("מעלה קבצים לשרת...");
+        setProgress(5);
+
+        const uploadedItems: { uri: string; type: "image" | "video"; duration?: number }[] = [];
+        
+        for (let i = 0; i < selectedItems.length; i++) {
+          const item = selectedItems[i];
+          setCurrentStep(`מעלה קובץ ${i + 1} מתוך ${selectedItems.length}...`);
+          setProgress(5 + Math.floor((i / selectedItems.length) * 30));
+
+          try {
+            const sourceUri = item.localUri || item.uri;
+            const uploadedUrl = await uploadMediaFile(sourceUri, item.type);
+            uploadedItems.push({
+              uri: uploadedUrl,
+              type: item.type,
+              duration: item.duration,
+            });
+          } catch (uploadErr) {
+            console.error("Upload error for item:", item.id, uploadErr);
+            // Continue with other items
+          }
+        }
+
+        if (uploadedItems.length === 0) {
+          throw new Error("לא הצלחנו להעלות אף קובץ");
+        }
+
+        // Step 2: Generate video on server
+        setCurrentStep("יוצר פתיח עם לוגו...");
+        setProgress(40);
+
+        // Simulate progress while waiting for server
+        const progressInterval = setInterval(() => {
+          setProgress((prev) => {
+            if (prev < 90) return prev + 2;
+            return prev;
+          });
+        }, 1000);
+
+        const steps = [
+          "מעבד תמונות לפורמט אנכי...",
+          "מאיץ סרטונים פי 10...",
+          "מוסיף מעברים...",
+          "מוסיף סימן מים...",
+          "משלב מוזיקה...",
+          "יוצר סגיר...",
+        ];
+
+        let stepIndex = 0;
+        const stepInterval = setInterval(() => {
+          if (stepIndex < steps.length) {
+            setCurrentStep(steps[stepIndex]);
+            stepIndex++;
+          }
+        }, 2000);
+
+        // Get music URL if selected
+        let musicUrl: string | undefined;
+        if (state.currentProject?.selectedMusic) {
+          // For now, we'll skip music as we need to upload it first
+          // In a full implementation, music files would be pre-uploaded
+        }
+
+        const result = await generateMutation.mutateAsync({
+          title: state.currentProject?.title || "סרטון היילייטס",
+          mediaItems: uploadedItems,
+          logoUrl: BUSINESS_LOGO_URL,
+          musicUrl,
+          maxDuration: 60,
+        });
+
+        clearInterval(progressInterval);
+        clearInterval(stepInterval);
+
+        if (result.success && result.videoUrl) {
+          dispatch({
+            type: "UPDATE_CURRENT_PROJECT",
+            updates: {
+              status: "completed",
+              outputUri: result.videoUrl,
+            },
+          });
+
+          setProgress(100);
+          setCurrentStep("הסרטון מוכן!");
+
+          if (Platform.OS !== "web") {
+            Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+          }
+
+          // Navigate to final preview
+          setTimeout(() => {
+            router.replace("/final-preview" as any);
+          }, 800);
+        } else {
+          throw new Error("Video generation failed");
+        }
+      } catch (err) {
+        console.error("Video generation error:", err);
+        setError(err instanceof Error ? err.message : "שגיאה ביצירת הסרטון");
+        
+        if (Platform.OS !== "web") {
+          Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
+        }
+
+        Alert.alert(
+          "שגיאה",
+          "לא הצלחנו ליצור את הסרטון. נסה שוב מאוחר יותר.",
+          [
+            {
+              text: "חזור",
+              onPress: () => router.back(),
+            },
+          ]
         );
       }
-
-      // Simulate final output
-      const mockOutputUri = `file:///mock_output_${Date.now()}.mp4`;
-
-      dispatch({
-        type: "UPDATE_CURRENT_PROJECT",
-        updates: {
-          status: "completed",
-          outputUri: mockOutputUri,
-        },
-      });
-
-      setProgress(100);
-      setCurrentStep("הסרטון מוכן!");
-
-      if (Platform.OS !== "web") {
-        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-      }
-
-      // Navigate to final preview
-      setTimeout(() => {
-        router.replace("/final-preview" as any);
-      }, 800);
     };
 
     generateVideo();
@@ -113,6 +251,13 @@ export default function VideoGenerationScreen() {
       <Text className="text-base text-muted mt-2 text-center">
         {currentStep}
       </Text>
+
+      {/* Error Message */}
+      {error && (
+        <Text className="text-error mt-2 text-center">
+          {error}
+        </Text>
+      )}
 
       {/* Progress Bar */}
       <View className="w-full max-w-xs mt-8">

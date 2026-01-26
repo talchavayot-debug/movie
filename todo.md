@@ -50,3 +50,15 @@
 ## Bugs
 - [x] Fix media selection/upload not working
 - [x] Integrate user's custom logo (Charirat) for intro, outro, and watermark
+
+## Video Processing
+- [x] Install FFmpeg on server
+- [x] Create video processing API endpoint
+- [x] Implement intro with logo (5 seconds)
+- [x] Implement image slideshow with transitions (2 sec per image)
+- [x] Implement video speed-up (10x)
+- [x] Add watermark logo (bottom-right, transparent)
+- [x] Implement outro with logo on white background (5 seconds)
+- [x] Add background music support
+- [x] Enforce 60-second max duration
+- [x] Connect mobile app to video processing API
