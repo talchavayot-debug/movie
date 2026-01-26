@@ -7,6 +7,43 @@ import { storagePut } from "./storage";
 
 const execAsync = promisify(exec);
 
+// Available xfade transitions in FFmpeg
+const XFADE_TRANSITIONS = [
+  "fade",
+  "fadeblack",
+  "fadewhite",
+  "slideleft",
+  "slideright",
+  "slideup",
+  "slidedown",
+  "circlecrop",
+  "rectcrop",
+  "circleopen",
+  "circleclose",
+  "dissolve",
+  "pixelize",
+  "wipeleft",
+  "wiperight",
+  "wipeup",
+  "wipedown",
+  "radial",
+  "smoothleft",
+  "smoothright",
+  "smoothup",
+  "smoothdown",
+  "hlslice",
+  "hrslice",
+  "vuslice",
+  "vdslice",
+  "hblur",
+  "zoomin",
+];
+
+// Get a random transition
+function getRandomTransition(): string {
+  return XFADE_TRANSITIONS[Math.floor(Math.random() * XFADE_TRANSITIONS.length)];
+}
+
 interface MediaItem {
   uri: string;
   localUri?: string;
@@ -58,7 +95,7 @@ async function generateIntro(
   // Using white background, logo centered, title in Hebrew
   const cmd = `ffmpeg -y -f lavfi -i color=c=white:s=1080x1920:d=5 -i "${logoPath}" \
     -filter_complex "[1:v]scale=400:-1[logo];[0:v][logo]overlay=(W-w)/2:(H-h)/2-100[v];[v]drawtext=text='${title}':fontsize=60:fontcolor=black:x=(w-text_w)/2:y=(h/2)+150:fontfile=/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf" \
-    -c:v libx264 -t 5 -pix_fmt yuv420p "${introPath}"`;
+    -c:v libx264 -t 5 -pix_fmt yuv420p -r 30 "${introPath}"`;
   
   await execAsync(cmd);
   return introPath;
@@ -74,22 +111,23 @@ async function generateOutro(
   // Create a 5-second outro with logo centered on white background
   const cmd = `ffmpeg -y -f lavfi -i color=c=white:s=1080x1920:d=5 -i "${logoPath}" \
     -filter_complex "[1:v]scale=500:-1[logo];[0:v][logo]overlay=(W-w)/2:(H-h)/2" \
-    -c:v libx264 -t 5 -pix_fmt yuv420p "${outroPath}"`;
+    -c:v libx264 -t 5 -pix_fmt yuv420p -r 30 "${outroPath}"`;
   
   await execAsync(cmd);
   return outroPath;
 }
 
-// Process a single image into a 2-second video clip (vertical 9:16)
+// Process a single image into a video clip (vertical 9:16)
+// Duration includes transition time (0.5s at end)
 async function processImage(
   imagePath: string,
   outputPath: string,
-  duration: number = 2
+  duration: number = 2.5 // 2 seconds visible + 0.5 for transition overlap
 ): Promise<void> {
   // Scale and crop to 1080x1920 (9:16 vertical), then create video
   const cmd = `ffmpeg -y -loop 1 -i "${imagePath}" \
     -vf "scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1" \
-    -c:v libx264 -t ${duration} -pix_fmt yuv420p "${outputPath}"`;
+    -c:v libx264 -t ${duration} -pix_fmt yuv420p -r 30 "${outputPath}"`;
   
   await execAsync(cmd);
 }
@@ -103,7 +141,7 @@ async function processVideo(
   // Speed up video 10x and convert to vertical format
   const cmd = `ffmpeg -y -i "${videoPath}" \
     -vf "setpts=PTS/${speedFactor},scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1" \
-    -an -c:v libx264 -pix_fmt yuv420p "${outputPath}"`;
+    -an -c:v libx264 -pix_fmt yuv420p -r 30 "${outputPath}"`;
   
   await execAsync(cmd);
 }
@@ -122,8 +160,75 @@ async function addWatermark(
   await execAsync(cmd);
 }
 
-// Concatenate video clips with transitions
-async function concatenateWithTransitions(
+// Get video duration using ffprobe
+async function getClipDuration(clipPath: string): Promise<number> {
+  const { stdout } = await execAsync(
+    `ffprobe -v error -show_entries format=duration -of default=noprint_wrappers=1:nokey=1 "${clipPath}"`
+  );
+  return parseFloat(stdout.trim()) || 0;
+}
+
+// Concatenate two clips with a random xfade transition
+async function xfadeTransition(
+  clip1Path: string,
+  clip2Path: string,
+  outputPath: string,
+  transitionDuration: number = 0.5
+): Promise<void> {
+  const clip1Duration = await getClipDuration(clip1Path);
+  const offset = Math.max(0, clip1Duration - transitionDuration);
+  const transition = getRandomTransition();
+  
+  console.log(`Applying transition: ${transition} at offset ${offset}s`);
+  
+  const cmd = `ffmpeg -y -i "${clip1Path}" -i "${clip2Path}" \
+    -filter_complex "[0:v][1:v]xfade=transition=${transition}:duration=${transitionDuration}:offset=${offset}[v]" \
+    -map "[v]" -c:v libx264 -pix_fmt yuv420p "${outputPath}"`;
+  
+  await execAsync(cmd);
+}
+
+// Concatenate video clips with random transitions
+async function concatenateWithRandomTransitions(
+  tempDir: string,
+  clipPaths: string[],
+  outputPath: string
+): Promise<void> {
+  if (clipPaths.length === 0) {
+    throw new Error("No clips to concatenate");
+  }
+
+  if (clipPaths.length === 1) {
+    await fs.copyFile(clipPaths[0], outputPath);
+    return;
+  }
+
+  // Apply xfade transitions sequentially
+  let currentPath = clipPaths[0];
+  
+  for (let i = 1; i < clipPaths.length; i++) {
+    const nextClip = clipPaths[i];
+    const tempOutput = path.join(tempDir, `merged_${i}.mp4`);
+    
+    try {
+      await xfadeTransition(currentPath, nextClip, tempOutput, 0.5);
+      currentPath = tempOutput;
+    } catch (err) {
+      console.error(`Transition failed for clip ${i}, using simple concat:`, err);
+      // Fallback to simple concat if xfade fails
+      const listPath = path.join(tempDir, `fallback_${i}.txt`);
+      await fs.writeFile(listPath, `file '${currentPath}'\nfile '${nextClip}'`);
+      await execAsync(`ffmpeg -y -f concat -safe 0 -i "${listPath}" -c:v libx264 -pix_fmt yuv420p "${tempOutput}"`);
+      currentPath = tempOutput;
+    }
+  }
+  
+  // Copy final result to output path
+  await fs.copyFile(currentPath, outputPath);
+}
+
+// Simple concatenation fallback (no transitions)
+async function concatenateSimple(
   tempDir: string,
   clipPaths: string[],
   outputPath: string
@@ -142,7 +247,6 @@ async function concatenateWithTransitions(
   const listContent = clipPaths.map((p) => `file '${p}'`).join("\n");
   await fs.writeFile(listPath, listContent);
 
-  // Simple concatenation (xfade transitions are complex, using simple concat for reliability)
   const cmd = `ffmpeg -y -f concat -safe 0 -i "${listPath}" -c:v libx264 -pix_fmt yuv420p "${outputPath}"`;
   await execAsync(cmd);
 }
@@ -154,10 +258,7 @@ async function addMusic(
   outputPath: string
 ): Promise<void> {
   // Get video duration
-  const { stdout } = await execAsync(
-    `ffprobe -v error -show_entries format=duration -of default=noprint_wrappers=1:nokey=1 "${videoPath}"`
-  );
-  const videoDuration = parseFloat(stdout.trim());
+  const videoDuration = await getClipDuration(videoPath);
 
   // Add music, loop if needed, and fade out at the end
   const cmd = `ffmpeg -y -i "${videoPath}" -stream_loop -1 -i "${musicPath}" \
@@ -182,6 +283,7 @@ export async function generateHighlightVideo(
     await downloadFile(config.logoUrl, logoPath);
     
     // Generate intro (5 seconds)
+    console.log("Generating intro...");
     const introPath = await generateIntro(tempDir, logoPath, config.title);
     clipPaths.push(introPath);
     let totalDuration = 5;
@@ -196,6 +298,8 @@ export async function generateHighlightVideo(
       
       // Download the media file
       const sourceUrl = item.localUri || item.uri;
+      console.log(`Processing media item ${clipIndex + 1}: ${item.type}`);
+      
       if (sourceUrl.startsWith("http")) {
         await downloadFile(sourceUrl, itemPath);
       } else {
@@ -204,16 +308,15 @@ export async function generateHighlightVideo(
       }
       
       if (item.type === "image") {
-        await processImage(itemPath, clipPath, 2);
-        totalDuration += 2;
+        // 2.5 seconds to allow for 0.5s transition overlap
+        await processImage(itemPath, clipPath, 2.5);
+        totalDuration += 2; // Effective duration after transition
       } else {
         // Video - speed up 10x
         await processVideo(itemPath, clipPath, 10);
         // Get the resulting duration
-        const { stdout } = await execAsync(
-          `ffprobe -v error -show_entries format=duration -of default=noprint_wrappers=1:nokey=1 "${clipPath}"`
-        );
-        totalDuration += parseFloat(stdout.trim()) || 0;
+        const clipDuration = await getClipDuration(clipPath);
+        totalDuration += clipDuration;
       }
       
       clipPaths.push(clipPath);
@@ -221,21 +324,31 @@ export async function generateHighlightVideo(
     }
     
     // Generate outro (5 seconds)
+    console.log("Generating outro...");
     const outroPath = await generateOutro(tempDir, logoPath);
     clipPaths.push(outroPath);
     totalDuration += 5;
     
-    // Concatenate all clips
+    // Concatenate all clips with random transitions
+    console.log("Applying random transitions...");
     const concatenatedPath = path.join(tempDir, "concatenated.mp4");
-    await concatenateWithTransitions(tempDir, clipPaths, concatenatedPath);
+    
+    try {
+      await concatenateWithRandomTransitions(tempDir, clipPaths, concatenatedPath);
+    } catch (err) {
+      console.error("Random transitions failed, using simple concat:", err);
+      await concatenateSimple(tempDir, clipPaths, concatenatedPath);
+    }
     
     // Add watermark
+    console.log("Adding watermark...");
     const watermarkedPath = path.join(tempDir, "watermarked.mp4");
     await addWatermark(concatenatedPath, logoPath, watermarkedPath);
     
     // Add music if provided
     let finalPath = watermarkedPath;
     if (config.musicUrl) {
+      console.log("Adding music...");
       const musicPath = path.join(tempDir, "music.mp3");
       await downloadFile(config.musicUrl, musicPath);
       finalPath = path.join(tempDir, "final.mp4");
@@ -243,6 +356,7 @@ export async function generateHighlightVideo(
     }
     
     // Upload to storage
+    console.log("Uploading final video...");
     const videoBuffer = await fs.readFile(finalPath);
     const videoKey = `videos/${Date.now()}-${Math.random().toString(36).slice(2)}.mp4`;
     const { url: videoUrl } = await storagePut(videoKey, videoBuffer, "video/mp4");
@@ -250,6 +364,7 @@ export async function generateHighlightVideo(
     // Cleanup temp directory
     await fs.rm(tempDir, { recursive: true, force: true });
     
+    console.log("Video generation complete!");
     return {
       success: true,
       videoUrl,
@@ -269,10 +384,10 @@ export async function generateHighlightVideo(
   }
 }
 
-// Get video duration
+// Get video duration (exported for external use)
 export async function getVideoDuration(videoPath: string): Promise<number> {
-  const { stdout } = await execAsync(
-    `ffprobe -v error -show_entries format=duration -of default=noprint_wrappers=1:nokey=1 "${videoPath}"`
-  );
-  return parseFloat(stdout.trim()) || 0;
+  return getClipDuration(videoPath);
 }
+
+// Export available transitions for reference
+export const availableTransitions = XFADE_TRANSITIONS;

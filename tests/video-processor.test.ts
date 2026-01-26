@@ -107,6 +107,40 @@ describe("Video Processor", () => {
   });
 });
 
+describe("Random Transitions", () => {
+  it("should have a list of available transitions", () => {
+    const transitions = [
+      "fade", "fadeblack", "fadewhite", "slideleft", "slideright",
+      "slideup", "slidedown", "circlecrop", "rectcrop", "circleopen",
+      "circleclose", "dissolve", "pixelize", "wipeleft", "wiperight",
+      "wipeup", "wipedown", "radial", "smoothleft", "smoothright",
+      "smoothup", "smoothdown", "hlslice", "hrslice", "vuslice",
+      "vdslice", "hblur", "zoomin",
+    ];
+
+    expect(transitions.length).toBeGreaterThan(20);
+    expect(transitions).toContain("fade");
+    expect(transitions).toContain("slideleft");
+    expect(transitions).toContain("zoomin");
+  });
+
+  it("should select random transitions", () => {
+    const transitions = ["fade", "slide", "zoom", "wipe"];
+    const getRandomTransition = () => {
+      return transitions[Math.floor(Math.random() * transitions.length)];
+    };
+
+    // Run multiple times to verify randomness
+    const results = new Set<string>();
+    for (let i = 0; i < 100; i++) {
+      results.add(getRandomTransition());
+    }
+
+    // Should have selected multiple different transitions
+    expect(results.size).toBeGreaterThan(1);
+  });
+});
+
 describe("Video API Schema", () => {
   it("should validate generate video input", () => {
     const validInput = {

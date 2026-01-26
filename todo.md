@@ -62,3 +62,6 @@
 - [x] Add background music support
 - [x] Enforce 60-second max duration
 - [x] Connect mobile app to video processing API
+
+## Enhancements
+- [x] Add random transitions between clips (fade, slide, zoom, wipe, etc.)
