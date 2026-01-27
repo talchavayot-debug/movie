@@ -20,16 +20,25 @@ import { useAppState, MediaItem } from "@/lib/store";
 const IMAGE_DURATION = 2; // seconds per image
 const INTRO_DURATION = 5; // seconds for intro
 const OUTRO_DURATION = 5; // seconds for outro
-const MAX_VIDEO_DURATION = 60; // maximum total duration
+const MAX_VIDEO_DURATION = 75; // maximum total duration (updated from 60)
+const VIDEO_SPEED_FACTOR = 10; // videos are sped up 10x
 
 export default function PreviewEditScreen() {
   const router = useRouter();
   const colors = useColors();
   const { state, dispatch } = useAppState();
+  const [showRejected, setShowRejected] = useState(false);
   
   const mediaItems = state.currentProject?.mediaItems || [];
+  
+  // Separate selected and rejected items
   const selectedItems = useMemo(
     () => mediaItems.filter((item) => item.selected),
+    [mediaItems]
+  );
+  
+  const rejectedItems = useMemo(
+    () => mediaItems.filter((item) => !item.selected),
     [mediaItems]
   );
 
@@ -38,8 +47,7 @@ export default function PreviewEditScreen() {
     let duration = INTRO_DURATION + OUTRO_DURATION;
     selectedItems.forEach((item) => {
       if (item.type === "video") {
-        // Videos are sped up 10x
-        duration += (item.duration || 0) / 10;
+        duration += (item.duration || 0) / VIDEO_SPEED_FACTOR;
       } else {
         duration += IMAGE_DURATION;
       }
@@ -47,9 +55,43 @@ export default function PreviewEditScreen() {
     return Math.round(duration);
   }, [selectedItems]);
 
+  // Calculate available time
+  const availableTime = MAX_VIDEO_DURATION - INTRO_DURATION - OUTRO_DURATION;
+  const usedContentTime = totalDuration - INTRO_DURATION - OUTRO_DURATION;
   const isOverLimit = totalDuration > MAX_VIDEO_DURATION;
 
+  // Swap a selected item with a rejected item
+  const handleSwap = (selectedId: string, rejectedId: string) => {
+    if (Platform.OS !== "web") {
+      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+    }
+    
+    // Deselect the selected item
+    dispatch({ type: "UPDATE_MEDIA_ITEM", id: selectedId, updates: { selected: false } });
+    // Select the rejected item
+    dispatch({ type: "UPDATE_MEDIA_ITEM", id: rejectedId, updates: { selected: true } });
+  };
+
   const toggleItemSelection = (id: string) => {
+    const item = mediaItems.find(i => i.id === id);
+    if (!item) return;
+    
+    // If trying to select a rejected item, check if there's room
+    if (!item.selected) {
+      const itemDuration = item.type === "video" 
+        ? (item.duration || 0) / VIDEO_SPEED_FACTOR 
+        : IMAGE_DURATION;
+      
+      if (usedContentTime + itemDuration > availableTime) {
+        Alert.alert(
+          "אין מספיק מקום",
+          "כדי להוסיף את הפריט הזה, יש להסיר פריט אחר קודם. לחץ על פריט נבחר כדי להסיר אותו.",
+          [{ text: "הבנתי", style: "default" }]
+        );
+        return;
+      }
+    }
+    
     if (Platform.OS !== "web") {
       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     }
@@ -105,12 +147,10 @@ export default function PreviewEditScreen() {
     return "text-error";
   };
 
-  const renderMediaItem = ({ item, index }: { item: MediaItem; index: number }) => (
+  const renderSelectedItem = ({ item }: { item: MediaItem }) => (
     <TouchableOpacity
       onPress={() => toggleItemSelection(item.id)}
-      className={`mr-3 rounded-xl overflow-hidden border-2 ${
-        item.selected ? "border-primary" : "border-transparent"
-      }`}
+      className="mr-3 rounded-xl overflow-hidden border-2 border-primary"
       activeOpacity={0.8}
     >
       <View className="w-28 h-40">
@@ -124,7 +164,7 @@ export default function PreviewEditScreen() {
         {item.type === "video" && (
           <View className="absolute bottom-1 left-1 bg-black/70 px-1.5 py-0.5 rounded">
             <Text className="text-white text-xs">
-              {formatDuration((item.duration || 0) / 10)}
+              {formatDuration((item.duration || 0) / VIDEO_SPEED_FACTOR)}
             </Text>
           </View>
         )}
@@ -136,17 +176,53 @@ export default function PreviewEditScreen() {
           </Text>
         </View>
 
-        {/* Selection checkbox */}
-        <View
-          className={`absolute top-1 right-1 w-6 h-6 rounded-full border-2 items-center justify-center ${
-            item.selected
-              ? "bg-primary border-primary"
-              : "bg-black/30 border-white"
-          }`}
-        >
-          {item.selected && (
-            <IconSymbol name="checkmark.circle.fill" size={20} color="#FFFFFF" />
-          )}
+        {/* Selection indicator */}
+        <View className="absolute top-1 right-1 w-6 h-6 rounded-full bg-primary items-center justify-center">
+          <IconSymbol name="checkmark.circle.fill" size={20} color="#FFFFFF" />
+        </View>
+
+        {/* Smile indicator */}
+        {item.hasSmile && (
+          <View className="absolute bottom-1 right-1 bg-success/80 px-1.5 py-0.5 rounded">
+            <Text className="text-white text-xs">😊</Text>
+          </View>
+        )}
+      </View>
+    </TouchableOpacity>
+  );
+
+  const renderRejectedItem = ({ item }: { item: MediaItem }) => (
+    <TouchableOpacity
+      onPress={() => toggleItemSelection(item.id)}
+      className="mr-3 rounded-xl overflow-hidden border-2 border-transparent opacity-70"
+      activeOpacity={0.8}
+    >
+      <View className="w-28 h-40">
+        <Image
+          source={{ uri: item.localUri || item.uri }}
+          style={{ width: "100%", height: "100%" }}
+          contentFit="cover"
+        />
+        
+        {/* Video duration */}
+        {item.type === "video" && (
+          <View className="absolute bottom-1 left-1 bg-black/70 px-1.5 py-0.5 rounded">
+            <Text className="text-white text-xs">
+              {formatDuration((item.duration || 0) / VIDEO_SPEED_FACTOR)}
+            </Text>
+          </View>
+        )}
+
+        {/* AI Score badge */}
+        <View className={`absolute top-1 left-1 px-1.5 py-0.5 rounded ${getScoreBadgeColor(item.aiScore)}`}>
+          <Text className={`text-xs font-medium ${getScoreTextColor(item.aiScore)}`}>
+            {item.aiScore || 0}
+          </Text>
+        </View>
+
+        {/* Add button */}
+        <View className="absolute top-1 right-1 w-6 h-6 rounded-full bg-black/50 border border-white items-center justify-center">
+          <IconSymbol name="plus.circle.fill" size={16} color="#FFFFFF" />
         </View>
 
         {/* Blur warning */}
@@ -168,7 +244,7 @@ export default function PreviewEditScreen() {
         </TouchableOpacity>
         
         <Text className="text-lg font-semibold text-foreground">
-          עריכה וסידור
+          עריכה והחלפה
         </Text>
 
         <TouchableOpacity
@@ -208,6 +284,16 @@ export default function PreviewEditScreen() {
               </Text>
             </View>
             
+            {/* Progress bar */}
+            <View className="mt-3">
+              <View className="h-2 bg-muted/20 rounded-full overflow-hidden">
+                <View
+                  className={`h-full rounded-full ${isOverLimit ? "bg-error" : "bg-primary"}`}
+                  style={{ width: `${Math.min(100, (totalDuration / MAX_VIDEO_DURATION) * 100)}%` }}
+                />
+              </View>
+            </View>
+            
             {isOverLimit && (
               <Text className="text-sm text-error mt-2">
                 הסרטון ארוך מדי. יש להסיר {Math.ceil((totalDuration - MAX_VIDEO_DURATION) / IMAGE_DURATION)} תמונות לפחות.
@@ -216,11 +302,27 @@ export default function PreviewEditScreen() {
           </View>
         </View>
 
+        {/* AI Selection Summary */}
+        <View className="px-4 mb-4">
+          <View className="bg-primary/10 rounded-xl p-4">
+            <View className="flex-row items-center gap-2 mb-2">
+              <IconSymbol name="gear" size={20} color={colors.primary} />
+              <Text className="text-base font-semibold text-foreground">
+                הבינה המלאכותית בחרה עבורך
+              </Text>
+            </View>
+            <Text className="text-sm text-muted">
+              נבחרו {selectedItems.length} פריטים מתוך {mediaItems.length} לפי איכות, חיוכים וגיוון.
+              {rejectedItems.length > 0 && ` ${rejectedItems.length} פריטים נשארו בצד - תוכל להחליף אם תרצה.`}
+            </Text>
+          </View>
+        </View>
+
         {/* Selected Items Section */}
         <View className="px-4 mb-4">
           <View className="flex-row items-center justify-between mb-3">
             <Text className="text-lg font-semibold text-foreground">
-              נבחרו ({selectedItems.length})
+              בסרטון ({selectedItems.length})
             </Text>
             <TouchableOpacity
               onPress={handleAddMore}
@@ -234,7 +336,7 @@ export default function PreviewEditScreen() {
           {selectedItems.length > 0 ? (
             <FlatList
               data={selectedItems}
-              renderItem={renderMediaItem}
+              renderItem={renderSelectedItem}
               keyExtractor={(item) => item.id}
               horizontal
               showsHorizontalScrollIndicator={false}
@@ -245,22 +347,50 @@ export default function PreviewEditScreen() {
               <Text className="text-muted mt-2">לא נבחרו פריטים</Text>
             </View>
           )}
+          
+          <Text className="text-xs text-muted mt-2 text-center">
+            לחץ על פריט כדי להסיר אותו מהסרטון
+          </Text>
         </View>
 
-        {/* All Items Section */}
-        <View className="px-4 mb-4">
-          <Text className="text-lg font-semibold text-foreground mb-3">
-            כל הפריטים ({mediaItems.length})
-          </Text>
-          
-          <FlatList
-            data={mediaItems}
-            renderItem={renderMediaItem}
-            keyExtractor={(item) => item.id}
-            horizontal
-            showsHorizontalScrollIndicator={false}
-          />
-        </View>
+        {/* Rejected Items Section */}
+        {rejectedItems.length > 0 && (
+          <View className="px-4 mb-4">
+            <TouchableOpacity
+              onPress={() => setShowRejected(!showRejected)}
+              className="flex-row items-center justify-between mb-3"
+            >
+              <Text className="text-lg font-semibold text-foreground">
+                לא נבחרו ({rejectedItems.length})
+              </Text>
+              <View className="flex-row items-center gap-1">
+                <Text className="text-muted text-sm">
+                  {showRejected ? "הסתר" : "הצג"}
+                </Text>
+                <IconSymbol
+                  name={showRejected ? "chevron.up" : "chevron.down"}
+                  size={16}
+                  color={colors.muted}
+                />
+              </View>
+            </TouchableOpacity>
+
+            {showRejected && (
+              <>
+                <FlatList
+                  data={rejectedItems}
+                  renderItem={renderRejectedItem}
+                  keyExtractor={(item) => item.id}
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                />
+                <Text className="text-xs text-muted mt-2 text-center">
+                  לחץ על פריט כדי להוסיף אותו לסרטון (אם יש מקום)
+                </Text>
+              </>
+            )}
+          </View>
+        )}
 
         {/* Legend */}
         <View className="px-4 py-4 bg-surface mx-4 rounded-xl mb-6">

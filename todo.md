@@ -65,3 +65,7 @@
 
 ## Enhancements
 - [x] Add random transitions between clips (fade, slide, zoom, wipe, etc.)
+- [x] Change max video duration from 60 to 75 seconds
+- [x] AI auto-selects best photos that fit within time limit (not all photos)
+- [x] Keep rejected photos available for manual swap
+- [x] Allow shorter videos if not enough good photos

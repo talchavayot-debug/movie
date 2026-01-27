@@ -56,7 +56,7 @@ interface VideoConfig {
   mediaItems: MediaItem[];
   logoUrl: string;
   musicUrl?: string;
-  maxDuration?: number; // Default 60 seconds
+  maxDuration?: number; // Default 75 seconds
 }
 
 interface VideoResult {
@@ -275,7 +275,7 @@ export async function generateHighlightVideo(
   const tempDir = await createTempDir();
   
   try {
-    const maxDuration = config.maxDuration || 60;
+    const maxDuration = config.maxDuration || 75;
     const clipPaths: string[] = [];
     
     // Download logo

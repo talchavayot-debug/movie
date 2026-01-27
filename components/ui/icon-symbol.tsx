@@ -32,6 +32,8 @@ const MAPPING = {
   "trash.fill": "delete",
   "folder.fill": "folder",
   "clock.fill": "schedule",
+  "chevron.up": "expand-less",
+  "chevron.down": "expand-more",
 } as IconMapping;
 
 /**

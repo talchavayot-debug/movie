@@ -9,6 +9,13 @@ import { IconSymbol } from "@/components/ui/icon-symbol";
 import { useColors } from "@/hooks/use-colors";
 import { useAppState, MediaItem } from "@/lib/store";
 
+// Constants for video duration calculation
+const MAX_VIDEO_DURATION = 75; // Maximum video duration in seconds
+const INTRO_DURATION = 5; // Intro with logo and title
+const OUTRO_DURATION = 5; // Outro with logo
+const IMAGE_DURATION = 2; // Each image displays for 2 seconds
+const VIDEO_SPEED_FACTOR = 10; // Videos are sped up 10x
+
 export default function AIProcessingScreen() {
   const router = useRouter();
   const colors = useColors();
@@ -44,26 +51,24 @@ export default function AIProcessingScreen() {
     }
 
     const steps = [
-      { text: "מנתח חדות תמונות...", progress: 20 },
-      { text: "מזהה חיוכים ופנים...", progress: 40 },
-      { text: "מזהה פעילות מעניינת...", progress: 60 },
-      { text: "מקבץ תמונות דומות...", progress: 80 },
-      { text: "מסדר את התוצאות...", progress: 95 },
+      { text: "מנתח חדות תמונות...", progress: 15 },
+      { text: "מזהה פנים ואנשים...", progress: 30 },
+      { text: "מזהה חיוכים ופעילות...", progress: 45 },
+      { text: "מקבץ תמונות דומות...", progress: 60 },
+      { text: "מדרג לפי איכות...", progress: 75 },
+      { text: "בוחר תמונות לסרטון...", progress: 90 },
     ];
-
-    let stepIndex = 0;
 
     const processMedia = async () => {
       // Simulate processing with delays
       for (const step of steps) {
         setCurrentStep(step.text);
         setProgress(step.progress);
-        await new Promise((resolve) => setTimeout(resolve, 800));
-        stepIndex++;
+        await new Promise((resolve) => setTimeout(resolve, 700));
       }
 
-      // Simulate AI filtering results
-      const processedItems = simulateAIProcessing(mediaItems);
+      // Run AI filtering and smart selection
+      const processedItems = smartAIProcessing(mediaItems);
       
       // Update the project with processed items
       dispatch({
@@ -87,54 +92,108 @@ export default function AIProcessingScreen() {
     processMedia();
   }, []);
 
-  // Simulate AI processing logic
-  const simulateAIProcessing = (items: MediaItem[]): MediaItem[] => {
-    // Assign random AI scores and filter results
-    const processedItems = items.map((item, index) => {
-      // Simulate blur detection (random for demo)
-      const isBlurry = Math.random() < 0.15;
+  // Smart AI processing that selects best photos fitting within time limit
+  const smartAIProcessing = (items: MediaItem[]): MediaItem[] => {
+    // Step 1: Score all items based on quality criteria
+    const scoredItems = items.map((item, index) => {
+      // Simulate detection results (in real app, this would use ML models)
+      const hasFaces = Math.random() > 0.2; // 80% chance of having faces
+      const hasSmile = hasFaces && Math.random() > 0.3; // 70% of faces are smiling
+      const isBlurry = Math.random() < 0.1; // 10% are blurry
+      const hasActivity = Math.random() > 0.4; // 60% show interesting activity
+      const isWellLit = Math.random() > 0.15; // 85% are well lit
       
-      // Simulate smile detection (random for demo)
-      const hasSmile = Math.random() > 0.3;
+      // Calculate AI score (0-100)
+      let aiScore = 30; // Base score
       
-      // Calculate AI score based on factors
-      let aiScore = 50;
-      if (!isBlurry) aiScore += 25;
+      // Positive factors
+      if (hasFaces) aiScore += 20;
       if (hasSmile) aiScore += 25;
-      if (item.type === "video") aiScore += 10;
+      if (hasActivity) aiScore += 15;
+      if (isWellLit) aiScore += 10;
+      if (item.type === "video") aiScore += 5; // Slight bonus for videos
       
-      // Add some randomness
-      aiScore += Math.floor(Math.random() * 20) - 10;
+      // Negative factors
+      if (isBlurry) aiScore -= 50; // Heavy penalty for blur
+      
+      // Clamp score
       aiScore = Math.max(0, Math.min(100, aiScore));
-
-      // Assign similarity groups (simple simulation)
-      const similarityGroup = `group_${Math.floor(index / 4)}`;
-
+      
+      // Assign similarity group based on creation time proximity
+      const timeGroup = item.creationTime 
+        ? Math.floor(item.creationTime / (60 * 1000)) // Group by minute
+        : index;
+      const similarityGroup = `group_${timeGroup % 20}`; // Max 20 groups
+      
       return {
         ...item,
         aiScore,
         isBlurry,
         hasSmile,
+        hasFaces,
         similarityGroup,
-        // Select items with good scores
-        selected: aiScore >= 50 && !isBlurry,
+        selected: false, // Will be set in next step
       };
     });
 
-    // Apply similarity grouping rule: max 3 similar images
+    // Step 2: Sort by AI score (best first)
+    const sortedItems = [...scoredItems].sort((a, b) => (b.aiScore || 0) - (a.aiScore || 0));
+
+    // Step 3: Calculate available time for content
+    const availableTime = MAX_VIDEO_DURATION - INTRO_DURATION - OUTRO_DURATION;
+    
+    // Step 4: Select best items that fit within time limit
+    let usedTime = 0;
     const groupCounts: Record<string, number> = {};
-    return processedItems.map((item) => {
-      if (item.type === "video") return item; // Videos don't count for similarity
+    const selectedIds = new Set<string>();
+
+    for (const item of sortedItems) {
+      // Skip blurry images
+      if (item.isBlurry) continue;
       
-      const group = item.similarityGroup || "default";
-      groupCounts[group] = (groupCounts[group] || 0) + 1;
+      // Skip low-quality items (score < 40)
+      if ((item.aiScore || 0) < 40) continue;
       
-      if (groupCounts[group] > 3 && item.selected) {
-        return { ...item, selected: false };
+      // Calculate how much time this item would add
+      let itemDuration = 0;
+      if (item.type === "image") {
+        itemDuration = IMAGE_DURATION;
+      } else if (item.type === "video" && item.duration) {
+        itemDuration = item.duration / VIDEO_SPEED_FACTOR;
+      } else {
+        itemDuration = IMAGE_DURATION; // Default for unknown
       }
-      return item;
-    });
+
+      // Check if we have room for this item
+      if (usedTime + itemDuration > availableTime) {
+        continue; // Skip - would exceed time limit
+      }
+
+      // Check similarity group limit (max 3 per group for images)
+      if (item.type === "image") {
+        const group = item.similarityGroup || "default";
+        const currentCount = groupCounts[group] || 0;
+        if (currentCount >= 3) {
+          continue; // Skip - too many similar images
+        }
+        groupCounts[group] = currentCount + 1;
+      }
+
+      // Select this item
+      selectedIds.add(item.id);
+      usedTime += itemDuration;
+    }
+
+    // Step 5: Mark selected items and return in original order
+    return scoredItems.map(item => ({
+      ...item,
+      selected: selectedIds.has(item.id),
+    }));
   };
+
+  // Calculate stats for display
+  const selectedCount = state.currentProject?.mediaItems.filter(i => i.selected).length || 0;
+  const totalCount = state.currentProject?.mediaItems.length || 0;
 
   return (
     <ScreenContainer className="items-center justify-center px-6">
@@ -170,15 +229,19 @@ export default function AIProcessingScreen() {
       <View className="mt-12 px-4">
         <View className="flex-row items-center gap-3 mb-3">
           <IconSymbol name="checkmark.circle.fill" size={20} color={colors.success} />
+          <Text className="text-sm text-muted">מזהה פנים וחיוכים</Text>
+        </View>
+        <View className="flex-row items-center gap-3 mb-3">
+          <IconSymbol name="checkmark.circle.fill" size={20} color={colors.success} />
           <Text className="text-sm text-muted">מסנן תמונות מטושטשות</Text>
         </View>
         <View className="flex-row items-center gap-3 mb-3">
           <IconSymbol name="checkmark.circle.fill" size={20} color={colors.success} />
-          <Text className="text-sm text-muted">מזהה חיוכים ופעילות</Text>
+          <Text className="text-sm text-muted">מגביל תמונות דומות ל-3</Text>
         </View>
         <View className="flex-row items-center gap-3">
           <IconSymbol name="checkmark.circle.fill" size={20} color={colors.success} />
-          <Text className="text-sm text-muted">מגביל תמונות דומות ל-3</Text>
+          <Text className="text-sm text-muted">בוחר הטובות ביותר ל-75 שניות</Text>
         </View>
       </View>
     </ScreenContainer>
