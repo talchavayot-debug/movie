@@ -93,6 +93,7 @@ export default function RootLayout() {
             <Stack.Screen name="ai-processing" />
             <Stack.Screen name="preview-edit" />
             <Stack.Screen name="music-select" />
+            <Stack.Screen name="video-preview" />
             <Stack.Screen name="video-generation" />
             <Stack.Screen name="final-preview" />
             <Stack.Screen name="oauth/callback" />

@@ -120,7 +120,7 @@ export default function MusicSelectScreen() {
       updates: { selectedMusic },
     });
 
-    router.push("/video-generation" as any);
+    router.push("/video-preview" as any);
   };
 
   const handleBack = () => {
@@ -266,7 +266,7 @@ export default function MusicSelectScreen() {
           activeOpacity={0.8}
         >
           <IconSymbol
-            name="video.fill"
+            name="play.fill"
             size={24}
             color={selectedMusic ? "#FFFFFF" : colors.muted}
           />
@@ -275,7 +275,7 @@ export default function MusicSelectScreen() {
               selectedMusic ? "text-white" : "text-muted"
             }`}
           >
-            צור סרטון
+            תצוגה מקדימה
           </Text>
         </TouchableOpacity>
       </View>

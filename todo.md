@@ -70,3 +70,4 @@
 - [x] Keep rejected photos available for manual swap
 - [x] Allow shorter videos if not enough good photos
 - [x] Add drag-and-drop reordering for photos in the video
+- [x] Add video preview simulation before final generation (intro, slideshow with transitions, outro)

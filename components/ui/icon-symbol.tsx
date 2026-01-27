@@ -35,6 +35,7 @@ const MAPPING = {
   "chevron.up": "expand-less",
   "chevron.down": "expand-more",
   "arrow.left.arrow.right": "swap-horiz",
+  "stop.fill": "stop",
 } as IconMapping;
 
 /**
