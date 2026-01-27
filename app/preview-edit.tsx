@@ -6,7 +6,7 @@ import {
   ScrollView,
   Alert,
   Platform,
-  Dimensions,
+  Modal,
 } from "react-native";
 import { Image } from "expo-image";
 import { useRouter } from "expo-router";
@@ -22,7 +22,7 @@ import { Gesture, GestureDetector } from "react-native-gesture-handler";
 import { ScreenContainer } from "@/components/screen-container";
 import { IconSymbol } from "@/components/ui/icon-symbol";
 import { useColors } from "@/hooks/use-colors";
-import { useAppState, MediaItem } from "@/lib/store";
+import { useAppState, MediaItem, TRANSITION_TYPES, TransitionType } from "@/lib/store";
 
 const IMAGE_DURATION = 2; // seconds per image
 const INTRO_DURATION = 5; // seconds for intro
@@ -40,6 +40,7 @@ export default function PreviewEditScreen() {
   const { state, dispatch } = useAppState();
   const [showRejected, setShowRejected] = useState(false);
   const [draggingId, setDraggingId] = useState<string | null>(null);
+  const [transitionModalItem, setTransitionModalItem] = useState<MediaItem | null>(null);
   const scrollViewRef = useRef<ScrollView>(null);
   
   const mediaItems = state.currentProject?.mediaItems || [];
@@ -116,6 +117,18 @@ export default function PreviewEditScreen() {
     }
   };
 
+  const setItemTransition = (itemId: string, transition: TransitionType) => {
+    if (Platform.OS !== "web") {
+      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    }
+    dispatch({ 
+      type: "UPDATE_MEDIA_ITEM", 
+      id: itemId, 
+      updates: { transition } 
+    });
+    setTransitionModalItem(null);
+  };
+
   const handleContinue = () => {
     if (selectedItems.length === 0) {
       Alert.alert("שגיאה", "יש לבחור לפחות פריט אחד");
@@ -163,6 +176,12 @@ export default function PreviewEditScreen() {
     if (score >= 75) return "text-success";
     if (score >= 50) return "text-warning";
     return "text-error";
+  };
+
+  const getTransitionName = (transition?: TransitionType) => {
+    if (!transition || transition === "random") return "אקראי";
+    const found = TRANSITION_TYPES.find(t => t.id === transition);
+    return found?.name || "אקראי";
   };
 
   // Draggable item component
@@ -224,52 +243,65 @@ export default function PreviewEditScreen() {
     return (
       <GestureDetector gesture={gesture}>
         <Animated.View style={animatedStyle} className="mr-3">
-          <TouchableOpacity
-            onPress={() => toggleItemSelection(item.id)}
-            className="rounded-xl overflow-hidden border-2 border-primary"
-            activeOpacity={0.9}
-          >
-            <View className="w-28 h-40">
-              <Image
-                source={{ uri: item.localUri || item.uri }}
-                style={{ width: "100%", height: "100%" }}
-                contentFit="cover"
-              />
-              
-              {/* Order number */}
-              <View className="absolute top-1 left-1 w-6 h-6 rounded-full bg-primary items-center justify-center">
-                <Text className="text-white text-xs font-bold">{index + 1}</Text>
-              </View>
+          <View className="rounded-xl overflow-hidden border-2 border-primary">
+            <TouchableOpacity
+              onPress={() => toggleItemSelection(item.id)}
+              activeOpacity={0.9}
+            >
+              <View className="w-28 h-36">
+                <Image
+                  source={{ uri: item.localUri || item.uri }}
+                  style={{ width: "100%", height: "100%" }}
+                  contentFit="cover"
+                />
+                
+                {/* Order number */}
+                <View className="absolute top-1 left-1 w-6 h-6 rounded-full bg-primary items-center justify-center">
+                  <Text className="text-white text-xs font-bold">{index + 1}</Text>
+                </View>
 
-              {/* AI Score badge */}
-              <View className={`absolute top-1 right-8 px-1.5 py-0.5 rounded ${getScoreBadgeColor(item.aiScore)}`}>
-                <Text className={`text-xs font-medium ${getScoreTextColor(item.aiScore)}`}>
-                  {item.aiScore || 0}
-                </Text>
-              </View>
-
-              {/* Drag handle indicator */}
-              <View className="absolute top-1 right-1 w-6 h-6 rounded-full bg-black/50 items-center justify-center">
-                <IconSymbol name="arrow.left.arrow.right" size={12} color="#FFFFFF" />
-              </View>
-
-              {/* Video duration */}
-              {item.type === "video" && (
-                <View className="absolute bottom-1 left-1 bg-black/70 px-1.5 py-0.5 rounded">
-                  <Text className="text-white text-xs">
-                    {formatDuration((item.duration || 0) / VIDEO_SPEED_FACTOR)}
+                {/* AI Score badge */}
+                <View className={`absolute top-1 right-8 px-1.5 py-0.5 rounded ${getScoreBadgeColor(item.aiScore)}`}>
+                  <Text className={`text-xs font-medium ${getScoreTextColor(item.aiScore)}`}>
+                    {item.aiScore || 0}
                   </Text>
                 </View>
-              )}
 
-              {/* Smile indicator */}
-              {item.hasSmile && (
-                <View className="absolute bottom-1 right-1 bg-success/80 px-1.5 py-0.5 rounded">
-                  <Text className="text-white text-xs">😊</Text>
+                {/* Drag handle indicator */}
+                <View className="absolute top-1 right-1 w-6 h-6 rounded-full bg-black/50 items-center justify-center">
+                  <IconSymbol name="arrow.left.arrow.right" size={12} color="#FFFFFF" />
                 </View>
-              )}
-            </View>
-          </TouchableOpacity>
+
+                {/* Video duration */}
+                {item.type === "video" && (
+                  <View className="absolute bottom-1 left-1 bg-black/70 px-1.5 py-0.5 rounded">
+                    <Text className="text-white text-xs">
+                      {formatDuration((item.duration || 0) / VIDEO_SPEED_FACTOR)}
+                    </Text>
+                  </View>
+                )}
+
+                {/* Smile indicator */}
+                {item.hasSmile && (
+                  <View className="absolute bottom-1 right-1 bg-success/80 px-1.5 py-0.5 rounded">
+                    <Text className="text-white text-xs">😊</Text>
+                  </View>
+                )}
+              </View>
+            </TouchableOpacity>
+            
+            {/* Transition selector button */}
+            <TouchableOpacity
+              onPress={() => setTransitionModalItem(item)}
+              className="bg-secondary/90 py-1.5 px-2 flex-row items-center justify-center gap-1"
+              activeOpacity={0.8}
+            >
+              <IconSymbol name="sparkles" size={12} color="#FFFFFF" />
+              <Text className="text-white text-xs font-medium" numberOfLines={1}>
+                {getTransitionName(item.transition)}
+              </Text>
+            </TouchableOpacity>
+          </View>
         </Animated.View>
       </GestureDetector>
     );
@@ -319,6 +351,82 @@ export default function PreviewEditScreen() {
       </View>
     </TouchableOpacity>
   );
+
+  // Transition selection modal
+  const TransitionModal = () => {
+    if (!transitionModalItem) return null;
+
+    return (
+      <Modal
+        visible={!!transitionModalItem}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setTransitionModalItem(null)}
+      >
+        <View className="flex-1 justify-end bg-black/50">
+          <View className="bg-background rounded-t-3xl max-h-[70%]">
+            {/* Header */}
+            <View className="flex-row items-center justify-between px-4 py-4 border-b border-border">
+              <Text className="text-lg font-semibold text-foreground">בחר מעבר</Text>
+              <TouchableOpacity onPress={() => setTransitionModalItem(null)}>
+                <IconSymbol name="xmark.circle.fill" size={28} color={colors.muted} />
+              </TouchableOpacity>
+            </View>
+
+            {/* Preview thumbnail */}
+            <View className="items-center py-4">
+              <View className="w-20 h-28 rounded-lg overflow-hidden">
+                <Image
+                  source={{ uri: transitionModalItem.localUri || transitionModalItem.uri }}
+                  style={{ width: "100%", height: "100%" }}
+                  contentFit="cover"
+                />
+              </View>
+              <Text className="text-sm text-muted mt-2">
+                מעבר לתמונה הבאה
+              </Text>
+            </View>
+
+            {/* Transition options */}
+            <ScrollView className="px-4 pb-8">
+              <View className="flex-row flex-wrap justify-center gap-3">
+                {TRANSITION_TYPES.map((transition) => {
+                  const isSelected = (transitionModalItem.transition || "random") === transition.id;
+                  return (
+                    <TouchableOpacity
+                      key={transition.id}
+                      onPress={() => setItemTransition(transitionModalItem.id, transition.id)}
+                      className={`w-[30%] p-3 rounded-xl border-2 items-center ${
+                        isSelected 
+                          ? "border-primary bg-primary/10" 
+                          : "border-border bg-surface"
+                      }`}
+                      activeOpacity={0.7}
+                    >
+                      <View className={`w-10 h-10 rounded-full items-center justify-center mb-2 ${
+                        isSelected ? "bg-primary" : "bg-muted/20"
+                      }`}>
+                        <IconSymbol 
+                          name={transition.icon as any} 
+                          size={20} 
+                          color={isSelected ? "#FFFFFF" : colors.foreground} 
+                        />
+                      </View>
+                      <Text className={`text-xs font-medium text-center ${
+                        isSelected ? "text-primary" : "text-foreground"
+                      }`}>
+                        {transition.name}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+            </ScrollView>
+          </View>
+        </View>
+      </Modal>
+    );
+  };
 
   return (
     <ScreenContainer edges={["top", "left", "right"]}>
@@ -442,7 +550,7 @@ export default function PreviewEditScreen() {
           )}
           
           <Text className="text-xs text-muted mt-2 text-center">
-            גרור תמונה כדי לשנות את הסדר • לחץ להסרה
+            גרור תמונה כדי לשנות את הסדר • לחץ להסרה • לחץ על "מעבר" לשינוי אפקט
           </Text>
         </View>
 
@@ -527,6 +635,9 @@ export default function PreviewEditScreen() {
           </Text>
         </TouchableOpacity>
       </View>
+
+      {/* Transition Modal */}
+      <TransitionModal />
     </ScreenContainer>
   );
 }

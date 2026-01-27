@@ -39,9 +39,32 @@ const XFADE_TRANSITIONS = [
   "zoomin",
 ];
 
+// Map app transition names to FFmpeg xfade transitions
+const TRANSITION_MAP: Record<string, string> = {
+  "random": "random",
+  "fade": "fade",
+  "slideLeft": "slideleft",
+  "slideRight": "slideright",
+  "slideUp": "slideup",
+  "slideDown": "slidedown",
+  "zoomIn": "zoomin",
+  "zoomOut": "circleclose",
+  "wipeLeft": "wipeleft",
+  "wipeRight": "wiperight",
+  "dissolve": "dissolve",
+};
+
 // Get a random transition
 function getRandomTransition(): string {
   return XFADE_TRANSITIONS[Math.floor(Math.random() * XFADE_TRANSITIONS.length)];
+}
+
+// Get transition for a media item (custom or random)
+function getTransitionForItem(transition?: string): string {
+  if (!transition || transition === "random") {
+    return getRandomTransition();
+  }
+  return TRANSITION_MAP[transition] || getRandomTransition();
 }
 
 interface MediaItem {
@@ -49,6 +72,7 @@ interface MediaItem {
   localUri?: string;
   type: "image" | "video";
   duration?: number;
+  transition?: string; // Custom transition for this item
 }
 
 interface VideoConfig {
@@ -168,16 +192,17 @@ async function getClipDuration(clipPath: string): Promise<number> {
   return parseFloat(stdout.trim()) || 0;
 }
 
-// Concatenate two clips with a random xfade transition
+// Concatenate two clips with a specified xfade transition
 async function xfadeTransition(
   clip1Path: string,
   clip2Path: string,
   outputPath: string,
-  transitionDuration: number = 0.5
+  transitionDuration: number = 0.5,
+  transitionType?: string
 ): Promise<void> {
   const clip1Duration = await getClipDuration(clip1Path);
   const offset = Math.max(0, clip1Duration - transitionDuration);
-  const transition = getRandomTransition();
+  const transition = getTransitionForItem(transitionType);
   
   console.log(`Applying transition: ${transition} at offset ${offset}s`);
   
@@ -188,10 +213,11 @@ async function xfadeTransition(
   await execAsync(cmd);
 }
 
-// Concatenate video clips with random transitions
-async function concatenateWithRandomTransitions(
+// Concatenate video clips with custom transitions per item
+async function concatenateWithTransitions(
   tempDir: string,
   clipPaths: string[],
+  transitions: (string | undefined)[],
   outputPath: string
 ): Promise<void> {
   if (clipPaths.length === 0) {
@@ -209,9 +235,11 @@ async function concatenateWithRandomTransitions(
   for (let i = 1; i < clipPaths.length; i++) {
     const nextClip = clipPaths[i];
     const tempOutput = path.join(tempDir, `merged_${i}.mp4`);
+    // Use the transition from the previous clip (the one transitioning OUT)
+    const transitionType = transitions[i - 1];
     
     try {
-      await xfadeTransition(currentPath, nextClip, tempOutput, 0.5);
+      await xfadeTransition(currentPath, nextClip, tempOutput, 0.5, transitionType);
       currentPath = tempOutput;
     } catch (err) {
       console.error(`Transition failed for clip ${i}, using simple concat:`, err);
@@ -329,14 +357,22 @@ export async function generateHighlightVideo(
     clipPaths.push(outroPath);
     totalDuration += 5;
     
-    // Concatenate all clips with random transitions
-    console.log("Applying random transitions...");
+    // Collect transitions for each clip
+    const transitions: (string | undefined)[] = [undefined]; // Intro has no custom transition
+    for (const item of config.mediaItems) {
+      transitions.push(item.transition);
+    }
+    // Outro transition (random)
+    transitions.push(undefined);
+    
+    // Concatenate all clips with custom transitions
+    console.log("Applying transitions...");
     const concatenatedPath = path.join(tempDir, "concatenated.mp4");
     
     try {
-      await concatenateWithRandomTransitions(tempDir, clipPaths, concatenatedPath);
+      await concatenateWithTransitions(tempDir, clipPaths, transitions, concatenatedPath);
     } catch (err) {
-      console.error("Random transitions failed, using simple concat:", err);
+      console.error("Transitions failed, using simple concat:", err);
       await concatenateSimple(tempDir, clipPaths, concatenatedPath);
     }
     

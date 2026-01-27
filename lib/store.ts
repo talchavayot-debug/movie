@@ -2,6 +2,23 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import { createContext, useContext } from "react";
 
 // Types for the app state
+// Available transition types
+export const TRANSITION_TYPES = [
+  { id: "random", name: "אקראי", icon: "shuffle" },
+  { id: "fade", name: "דעיכה", icon: "circle.fill" },
+  { id: "slideLeft", name: "החלקה שמאלה", icon: "arrow.left" },
+  { id: "slideRight", name: "החלקה ימינה", icon: "arrow.right" },
+  { id: "slideUp", name: "החלקה למעלה", icon: "arrow.up" },
+  { id: "slideDown", name: "החלקה למטה", icon: "arrow.down" },
+  { id: "zoomIn", name: "זום פנימה", icon: "plus.magnifyingglass" },
+  { id: "zoomOut", name: "זום החוצה", icon: "minus.magnifyingglass" },
+  { id: "wipeLeft", name: "מחיקה שמאלה", icon: "rectangle.lefthalf.filled" },
+  { id: "wipeRight", name: "מחיקה ימינה", icon: "rectangle.righthalf.filled" },
+  { id: "dissolve", name: "התמוססות", icon: "sparkles" },
+] as const;
+
+export type TransitionType = typeof TRANSITION_TYPES[number]["id"];
+
 export interface MediaItem {
   id: string;
   uri: string;
@@ -16,6 +33,7 @@ export interface MediaItem {
   isBlurry?: boolean;
   hasSmile?: boolean;
   similarityGroup?: string;
+  transition?: TransitionType; // Transition effect for this item
 }
 
 export interface Project {

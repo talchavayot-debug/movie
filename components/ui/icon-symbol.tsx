@@ -36,6 +36,17 @@ const MAPPING = {
   "chevron.down": "expand-more",
   "arrow.left.arrow.right": "swap-horiz",
   "stop.fill": "stop",
+  // Transition icons
+  "shuffle": "shuffle",
+  "circle.fill": "circle",
+  "arrow.right": "arrow-forward",
+  "arrow.up": "arrow-upward",
+  "arrow.down": "arrow-downward",
+  "plus.magnifyingglass": "zoom-in",
+  "minus.magnifyingglass": "zoom-out",
+  "rectangle.lefthalf.filled": "vertical-split",
+  "rectangle.righthalf.filled": "vertical-split",
+  "sparkles": "auto-awesome",
 } as IconMapping;
 
 /**
