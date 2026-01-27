@@ -71,3 +71,4 @@
 - [x] Allow shorter videos if not enough good photos
 - [x] Add drag-and-drop reordering for photos in the video
 - [x] Add video preview simulation before final generation (intro, slideshow with transitions, outro)
+- [x] Update app colors to Charirat brand (green and brown)
