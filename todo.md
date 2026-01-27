@@ -69,3 +69,4 @@
 - [x] AI auto-selects best photos that fit within time limit (not all photos)
 - [x] Keep rejected photos available for manual swap
 - [x] Allow shorter videos if not enough good photos
+- [x] Add drag-and-drop reordering for photos in the video

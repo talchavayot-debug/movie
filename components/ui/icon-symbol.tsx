@@ -34,6 +34,7 @@ const MAPPING = {
   "clock.fill": "schedule",
   "chevron.up": "expand-less",
   "chevron.down": "expand-more",
+  "arrow.left.arrow.right": "swap-horiz",
 } as IconMapping;
 
 /**

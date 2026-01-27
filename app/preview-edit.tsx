@@ -1,16 +1,23 @@
-import { useState, useMemo } from "react";
+import { useState, useMemo, useRef } from "react";
 import {
   Text,
   View,
   TouchableOpacity,
-  FlatList,
   ScrollView,
   Alert,
   Platform,
+  Dimensions,
 } from "react-native";
 import { Image } from "expo-image";
 import { useRouter } from "expo-router";
 import * as Haptics from "expo-haptics";
+import Animated, {
+  useSharedValue,
+  useAnimatedStyle,
+  withSpring,
+  runOnJS,
+} from "react-native-reanimated";
+import { Gesture, GestureDetector } from "react-native-gesture-handler";
 
 import { ScreenContainer } from "@/components/screen-container";
 import { IconSymbol } from "@/components/ui/icon-symbol";
@@ -20,18 +27,24 @@ import { useAppState, MediaItem } from "@/lib/store";
 const IMAGE_DURATION = 2; // seconds per image
 const INTRO_DURATION = 5; // seconds for intro
 const OUTRO_DURATION = 5; // seconds for outro
-const MAX_VIDEO_DURATION = 75; // maximum total duration (updated from 60)
+const MAX_VIDEO_DURATION = 75; // maximum total duration
 const VIDEO_SPEED_FACTOR = 10; // videos are sped up 10x
+
+const ITEM_WIDTH = 112; // w-28 = 7rem = 112px
+const ITEM_MARGIN = 12; // mr-3 = 0.75rem = 12px
+const ITEM_TOTAL_WIDTH = ITEM_WIDTH + ITEM_MARGIN;
 
 export default function PreviewEditScreen() {
   const router = useRouter();
   const colors = useColors();
   const { state, dispatch } = useAppState();
   const [showRejected, setShowRejected] = useState(false);
+  const [draggingId, setDraggingId] = useState<string | null>(null);
+  const scrollViewRef = useRef<ScrollView>(null);
   
   const mediaItems = state.currentProject?.mediaItems || [];
   
-  // Separate selected and rejected items
+  // Separate selected and rejected items, maintaining order
   const selectedItems = useMemo(
     () => mediaItems.filter((item) => item.selected),
     [mediaItems]
@@ -60,18 +73,6 @@ export default function PreviewEditScreen() {
   const usedContentTime = totalDuration - INTRO_DURATION - OUTRO_DURATION;
   const isOverLimit = totalDuration > MAX_VIDEO_DURATION;
 
-  // Swap a selected item with a rejected item
-  const handleSwap = (selectedId: string, rejectedId: string) => {
-    if (Platform.OS !== "web") {
-      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-    }
-    
-    // Deselect the selected item
-    dispatch({ type: "UPDATE_MEDIA_ITEM", id: selectedId, updates: { selected: false } });
-    // Select the rejected item
-    dispatch({ type: "UPDATE_MEDIA_ITEM", id: rejectedId, updates: { selected: true } });
-  };
-
   const toggleItemSelection = (id: string) => {
     const item = mediaItems.find(i => i.id === id);
     if (!item) return;
@@ -96,6 +97,23 @@ export default function PreviewEditScreen() {
       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     }
     dispatch({ type: "TOGGLE_MEDIA_SELECTION", id });
+  };
+
+  const moveItem = (fromIndex: number, toIndex: number) => {
+    if (fromIndex === toIndex) return;
+    
+    // Get the actual indices in the full mediaItems array
+    const selectedIds = selectedItems.map(item => item.id);
+    const fromId = selectedIds[fromIndex];
+    const toId = selectedIds[toIndex];
+    
+    // Find actual indices in mediaItems
+    const actualFromIndex = mediaItems.findIndex(item => item.id === fromId);
+    const actualToIndex = mediaItems.findIndex(item => item.id === toId);
+    
+    if (actualFromIndex !== -1 && actualToIndex !== -1) {
+      dispatch({ type: "REORDER_MEDIA", fromIndex: actualFromIndex, toIndex: actualToIndex });
+    }
   };
 
   const handleContinue = () => {
@@ -147,52 +165,119 @@ export default function PreviewEditScreen() {
     return "text-error";
   };
 
-  const renderSelectedItem = ({ item }: { item: MediaItem }) => (
-    <TouchableOpacity
-      onPress={() => toggleItemSelection(item.id)}
-      className="mr-3 rounded-xl overflow-hidden border-2 border-primary"
-      activeOpacity={0.8}
-    >
-      <View className="w-28 h-40">
-        <Image
-          source={{ uri: item.localUri || item.uri }}
-          style={{ width: "100%", height: "100%" }}
-          contentFit="cover"
-        />
+  // Draggable item component
+  const DraggableItem = ({ item, index }: { item: MediaItem; index: number }) => {
+    const translateX = useSharedValue(0);
+    const translateY = useSharedValue(0);
+    const scale = useSharedValue(1);
+    const zIndex = useSharedValue(0);
+    const startX = useSharedValue(0);
+
+    const triggerHaptic = () => {
+      if (Platform.OS !== "web") {
+        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+      }
+    };
+
+    const handleDragEnd = (newIndex: number) => {
+      moveItem(index, newIndex);
+    };
+
+    const gesture = Gesture.Pan()
+      .onStart(() => {
+        scale.value = withSpring(1.1);
+        zIndex.value = 100;
+        startX.value = translateX.value;
+        runOnJS(setDraggingId)(item.id);
+        runOnJS(triggerHaptic)();
+      })
+      .onUpdate((event) => {
+        translateX.value = startX.value + event.translationX;
+        translateY.value = event.translationY * 0.3; // Limit vertical movement
+      })
+      .onEnd(() => {
+        // Calculate new index based on drag distance
+        const moveBy = Math.round(translateX.value / ITEM_TOTAL_WIDTH);
+        const newIndex = Math.max(0, Math.min(selectedItems.length - 1, index + moveBy));
         
-        {/* Video duration */}
-        {item.type === "video" && (
-          <View className="absolute bottom-1 left-1 bg-black/70 px-1.5 py-0.5 rounded">
-            <Text className="text-white text-xs">
-              {formatDuration((item.duration || 0) / VIDEO_SPEED_FACTOR)}
-            </Text>
-          </View>
-        )}
+        translateX.value = withSpring(0);
+        translateY.value = withSpring(0);
+        scale.value = withSpring(1);
+        zIndex.value = 0;
+        
+        runOnJS(setDraggingId)(null);
+        if (newIndex !== index) {
+          runOnJS(handleDragEnd)(newIndex);
+        }
+      })
+      .runOnJS(true);
 
-        {/* AI Score badge */}
-        <View className={`absolute top-1 left-1 px-1.5 py-0.5 rounded ${getScoreBadgeColor(item.aiScore)}`}>
-          <Text className={`text-xs font-medium ${getScoreTextColor(item.aiScore)}`}>
-            {item.aiScore || 0}
-          </Text>
-        </View>
+    const animatedStyle = useAnimatedStyle(() => ({
+      transform: [
+        { translateX: translateX.value },
+        { translateY: translateY.value },
+        { scale: scale.value },
+      ],
+      zIndex: zIndex.value,
+    }));
 
-        {/* Selection indicator */}
-        <View className="absolute top-1 right-1 w-6 h-6 rounded-full bg-primary items-center justify-center">
-          <IconSymbol name="checkmark.circle.fill" size={20} color="#FFFFFF" />
-        </View>
+    return (
+      <GestureDetector gesture={gesture}>
+        <Animated.View style={animatedStyle} className="mr-3">
+          <TouchableOpacity
+            onPress={() => toggleItemSelection(item.id)}
+            className="rounded-xl overflow-hidden border-2 border-primary"
+            activeOpacity={0.9}
+          >
+            <View className="w-28 h-40">
+              <Image
+                source={{ uri: item.localUri || item.uri }}
+                style={{ width: "100%", height: "100%" }}
+                contentFit="cover"
+              />
+              
+              {/* Order number */}
+              <View className="absolute top-1 left-1 w-6 h-6 rounded-full bg-primary items-center justify-center">
+                <Text className="text-white text-xs font-bold">{index + 1}</Text>
+              </View>
 
-        {/* Smile indicator */}
-        {item.hasSmile && (
-          <View className="absolute bottom-1 right-1 bg-success/80 px-1.5 py-0.5 rounded">
-            <Text className="text-white text-xs">😊</Text>
-          </View>
-        )}
-      </View>
-    </TouchableOpacity>
-  );
+              {/* AI Score badge */}
+              <View className={`absolute top-1 right-8 px-1.5 py-0.5 rounded ${getScoreBadgeColor(item.aiScore)}`}>
+                <Text className={`text-xs font-medium ${getScoreTextColor(item.aiScore)}`}>
+                  {item.aiScore || 0}
+                </Text>
+              </View>
 
-  const renderRejectedItem = ({ item }: { item: MediaItem }) => (
+              {/* Drag handle indicator */}
+              <View className="absolute top-1 right-1 w-6 h-6 rounded-full bg-black/50 items-center justify-center">
+                <IconSymbol name="arrow.left.arrow.right" size={12} color="#FFFFFF" />
+              </View>
+
+              {/* Video duration */}
+              {item.type === "video" && (
+                <View className="absolute bottom-1 left-1 bg-black/70 px-1.5 py-0.5 rounded">
+                  <Text className="text-white text-xs">
+                    {formatDuration((item.duration || 0) / VIDEO_SPEED_FACTOR)}
+                  </Text>
+                </View>
+              )}
+
+              {/* Smile indicator */}
+              {item.hasSmile && (
+                <View className="absolute bottom-1 right-1 bg-success/80 px-1.5 py-0.5 rounded">
+                  <Text className="text-white text-xs">😊</Text>
+                </View>
+              )}
+            </View>
+          </TouchableOpacity>
+        </Animated.View>
+      </GestureDetector>
+    );
+  };
+
+  const renderRejectedItem = (item: MediaItem) => (
     <TouchableOpacity
+      key={item.id}
       onPress={() => toggleItemSelection(item.id)}
       className="mr-3 rounded-xl overflow-hidden border-2 border-transparent opacity-70"
       activeOpacity={0.8}
@@ -244,7 +329,7 @@ export default function PreviewEditScreen() {
         </TouchableOpacity>
         
         <Text className="text-lg font-semibold text-foreground">
-          עריכה והחלפה
+          עריכה וסידור
         </Text>
 
         <TouchableOpacity
@@ -264,7 +349,11 @@ export default function PreviewEditScreen() {
         </TouchableOpacity>
       </View>
 
-      <ScrollView className="flex-1" showsVerticalScrollIndicator={false}>
+      <ScrollView 
+        ref={scrollViewRef}
+        className="flex-1" 
+        showsVerticalScrollIndicator={false}
+      >
         {/* Duration Info */}
         <View className="px-4 py-4">
           <View className={`rounded-xl p-4 ${isOverLimit ? "bg-error/10" : "bg-surface"}`}>
@@ -313,12 +402,12 @@ export default function PreviewEditScreen() {
             </View>
             <Text className="text-sm text-muted">
               נבחרו {selectedItems.length} פריטים מתוך {mediaItems.length} לפי איכות, חיוכים וגיוון.
-              {rejectedItems.length > 0 && ` ${rejectedItems.length} פריטים נשארו בצד - תוכל להחליף אם תרצה.`}
+              {rejectedItems.length > 0 && ` ${rejectedItems.length} פריטים נשארו בצד.`}
             </Text>
           </View>
         </View>
 
-        {/* Selected Items Section */}
+        {/* Selected Items Section - Draggable */}
         <View className="px-4 mb-4">
           <View className="flex-row items-center justify-between mb-3">
             <Text className="text-lg font-semibold text-foreground">
@@ -334,13 +423,17 @@ export default function PreviewEditScreen() {
           </View>
 
           {selectedItems.length > 0 ? (
-            <FlatList
-              data={selectedItems}
-              renderItem={renderSelectedItem}
-              keyExtractor={(item) => item.id}
-              horizontal
+            <ScrollView 
+              horizontal 
               showsHorizontalScrollIndicator={false}
-            />
+              scrollEnabled={!draggingId}
+            >
+              <View className="flex-row">
+                {selectedItems.map((item, index) => (
+                  <DraggableItem key={item.id} item={item} index={index} />
+                ))}
+              </View>
+            </ScrollView>
           ) : (
             <View className="bg-surface rounded-xl p-6 items-center">
               <IconSymbol name="photo.fill" size={40} color={colors.muted} />
@@ -349,7 +442,7 @@ export default function PreviewEditScreen() {
           )}
           
           <Text className="text-xs text-muted mt-2 text-center">
-            לחץ על פריט כדי להסיר אותו מהסרטון
+            גרור תמונה כדי לשנות את הסדר • לחץ להסרה
           </Text>
         </View>
 
@@ -377,15 +470,13 @@ export default function PreviewEditScreen() {
 
             {showRejected && (
               <>
-                <FlatList
-                  data={rejectedItems}
-                  renderItem={renderRejectedItem}
-                  keyExtractor={(item) => item.id}
-                  horizontal
-                  showsHorizontalScrollIndicator={false}
-                />
+                <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+                  <View className="flex-row">
+                    {rejectedItems.map(renderRejectedItem)}
+                  </View>
+                </ScrollView>
                 <Text className="text-xs text-muted mt-2 text-center">
-                  לחץ על פריט כדי להוסיף אותו לסרטון (אם יש מקום)
+                  לחץ על פריט כדי להוסיף אותו לסרטון
                 </Text>
               </>
             )}
@@ -394,7 +485,7 @@ export default function PreviewEditScreen() {
 
         {/* Legend */}
         <View className="px-4 py-4 bg-surface mx-4 rounded-xl mb-6">
-          <Text className="text-sm font-semibold text-foreground mb-3">מקרא ציונים</Text>
+          <Text className="text-sm font-semibold text-foreground mb-3">מקרא</Text>
           <View className="flex-row flex-wrap gap-4">
             <View className="flex-row items-center gap-2">
               <View className="w-4 h-4 rounded bg-success/20" />
